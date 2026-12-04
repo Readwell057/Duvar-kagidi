@@ -50,7 +50,7 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      -       - name: Android SDK paketleri
+      - name: Android SDK paketleri
         run: |
           SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKM" --licenses > /dev/null
