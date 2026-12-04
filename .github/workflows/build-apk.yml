@@ -1,0 +1,75 @@
+name: APK Derle
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: ZIP dosyasını aç
+        run: |
+          if [ -f capacitor.config.json ]; then
+            echo "PROJE=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          # Depodaki en son yüklenen ZIP
+          ZIP=""
+          SON=0
+          for f in *.zip; do
+            [ -f "$f" ] || continue
+            T=$(git log -1 --format=%ct -- "$f")
+            if [ "${T:-0}" -ge "$SON" ]; then SON=${T:-0}; ZIP="$f"; fi
+          done
+          if [ -z "$ZIP" ]; then
+            echo "::error::Depoda ZIP yok. duvar-takvimi.zip dosyasını yükleyin."
+            exit 1
+          fi
+          echo "Açılan dosya: $ZIP"
+          unzip -q -o "$ZIP" -d "$RUNNER_TEMP/acilan"
+          AYAR=$(find "$RUNNER_TEMP/acilan" -name capacitor.config.json -not -path "*/node_modules/*" -not -path "*/assets/*" | head -n 1)
+          if [ -z "$AYAR" ]; then
+            echo "::error::ZIP içinde proje bulunamadı."
+            exit 1
+          fi
+          echo "PROJE=$(dirname "$AYAR")" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Android SDK paketleri
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Testler, bağımlılıklar ve APK
+        run: |
+          cd "$PROJE"
+          node tests/test.js
+          npm install --no-audit --no-fund
+          npx cap sync android
+          gradle -p android assembleDebug --no-daemon --stacktrace
+          cp android/app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/DuvarTakvimi.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DuvarTakvimi-APK
+          path: DuvarTakvimi.apk
+          if-no-files-found: error
